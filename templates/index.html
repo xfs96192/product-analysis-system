@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>产品指标分析系统</title>
+    
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Font Awesome -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- SheetJS for Excel export -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    
+    <!-- Custom CSS -->
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid">
+        <!-- 页面标题 -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="page-header">
+                    <h1 class="display-6 text-center text-primary">
+                        <i class="fas fa-chart-line me-2"></i>
+                        产品指标分析系统
+                    </h1>
+                    <p class="text-center text-muted">多资产投资部产品指标动态对比分析平台</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 控制面板 -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0">
+                            <i class="fas fa-cogs me-2"></i>分析参数设置
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="analysisForm">
+                            <div class="row">
+                                <!-- 当前日期选择 -->
+                                <div class="col-md-3">
+                                    <label for="currentDate" class="form-label">当前报告日期</label>
+                                    <select id="currentDate" class="form-select" required>
+                                        <option value="">选择日期...</option>
+                                    </select>
+                                </div>
+                                
+                                <!-- 对比日期选择 -->
+                                <div class="col-md-3">
+                                    <label for="compareDate" class="form-label">对比基准日期</label>
+                                    <select id="compareDate" class="form-select">
+                                        <option value="">选择对比日期（可选）...</option>
+                                    </select>
+                                </div>
+                                
+                                <!-- 产品类别选择 -->
+                                <div class="col-md-4">
+                                    <label for="categories" class="form-label">选择产品类别</label>
+                                    <div id="categoriesContainer" class="border rounded p-2" style="max-height: 120px; overflow-y: auto;">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="selectAll" checked>
+                                            <label class="form-check-label fw-bold" for="selectAll">
+                                                全选
+                                            </label>
+                                        </div>
+                                        <hr class="my-2">
+                                        <!-- 类别复选框将由JavaScript动态生成 -->
+                                    </div>
+                                </div>
+                                
+                                <!-- 分析按钮 -->
+                                <div class="col-md-2 d-flex align-items-end">
+                                    <button type="submit" class="btn btn-success w-100">
+                                        <i class="fas fa-play me-2"></i>开始分析
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 加载提示 -->
+        <div id="loadingIndicator" class="row mb-4" style="display: none;">
+            <div class="col-12">
+                <div class="text-center">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-2">正在分析数据，请稍候...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 分析结果区域 -->
+        <div id="resultsContainer" style="display: none;">
+            <!-- 产品类别指标汇总表格 -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-success text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-table me-2"></i>产品类别指标汇总表（加权结果）
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table id="summaryTable" class="table table-hover">
+                                    <thead class="table-primary">
+                                        <tr>
+                                            <th style="min-width: 120px;">产品类别</th>
+                                            <th class="text-center">产品数量</th>
+                                            <th class="text-center">总规模<br>(亿元)</th>
+                                            <th class="text-center">组合久期<br>(年)</th>
+                                            <th class="text-center">杠杆倍数<br>(%)</th>
+                                            <th class="text-center">权益仓位<br>(%)</th>
+                                            <th class="text-center">衍生品仓位<br>(%)</th>
+                                            <th class="text-center monthly-change-col">久期变化<br>(较上月)</th>
+                                            <th class="text-center monthly-change-col">杠杆变化<br>(较上月)</th>
+                                            <th class="text-center monthly-change-col">权益变化<br>(较上月)</th>
+                                            <th class="text-center compare-col" id="durationChangeHeader" style="display: none;">久期变化</th>
+                                            <th class="text-center compare-col" id="leverageChangeHeader" style="display: none;">杠杆变化</th>
+                                            <th class="text-center compare-col" id="equityChangeHeader" style="display: none;">权益变化</th>
+                                            <th class="text-center compare-col" id="derivativeChangeHeader" style="display: none;">衍生品变化</th>
+                                            <th class="text-center">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="summaryTableBody">
+                                        <!-- 表格内容将由JavaScript生成 -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 时间序列分析表格 -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-secondary text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-chart-area me-2"></i>时间序列分析 - 多期间指标对比
+                                <span id="timeSeriesTitle" class="small ms-2" style="font-weight: normal;"></span>
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <!-- 时间序列控制面板 -->
+                            <div id="timeSeriesControls" class="d-flex justify-content-between align-items-center mb-3" style="display: none;">
+                                <div class="d-flex align-items-center gap-3">
+                                    <!-- 产品类别选择器 -->
+                                    <div class="form-group">
+                                        <label class="form-label me-2 mb-0">选择类别:</label>
+                                        <div id="timeSeriesCategoriesContainer" class="border rounded p-2 bg-white" style="max-height: 120px; overflow-y: auto; min-width: 250px;">
+                                            <div class="form-check form-check-sm">
+                                                <input class="form-check-input" type="checkbox" id="timeSeriesSelectAll">
+                                                <label class="form-check-label fw-bold small" for="timeSeriesSelectAll">
+                                                    全选
+                                                </label>
+                                            </div>
+                                            <hr class="my-1">
+                                            <!-- 类别复选框将由JavaScript动态生成 -->
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- 计算模式切换 -->
+                                    <div class="btn-group btn-group-sm" role="group">
+                                        <input type="radio" class="btn-check" name="timeSeriesMode" id="timeSeriesWeighted" value="weighted" checked>
+                                        <label class="btn btn-outline-info" for="timeSeriesWeighted">
+                                            <i class="fas fa-balance-scale me-1"></i>加权
+                                        </label>
+                                        <input type="radio" class="btn-check" name="timeSeriesMode" id="timeSeriesAverage" value="average">
+                                        <label class="btn btn-outline-info" for="timeSeriesAverage">
+                                            <i class="fas fa-calculator me-1"></i>平均
+                                        </label>
+                                    </div>
+                                </div>
+                                
+                                <!-- 导出按钮 -->
+                                <button type="button" class="btn btn-success btn-sm" onclick="exportTimeSeriesExcel()">
+                                    <i class="fas fa-file-excel me-1"></i>导出时间序列
+                                </button>
+                            </div>
+                            
+                            <!-- 时间序列表格 -->
+                            <div class="table-responsive">
+                                <table id="timeSeriesTable" class="table table-hover">
+                                    <thead class="table-info">
+                                        <tr>
+                                            <th style="min-width: 120px;">报告期间</th>
+                                            <th class="text-center">组合久期<br>(年)</th>
+                                            <th class="text-center">杠杆倍数<br>(%)</th>
+                                            <th class="text-center">权益仓位<br>(%)</th>
+                                            <th class="text-center">衍生品仓位<br>(%)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="timeSeriesTableBody">
+                                        <tr>
+                                            <td colspan="5" class="text-center text-muted py-4">
+                                                <i class="fas fa-info-circle me-2"></i>
+                                                请先进行主要分析，然后选择产品类别查看时间序列数据
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 产品明细展开区域 -->
+            <div id="productDetailsContainer" style="display: none;">
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <div class="card shadow-sm">
+                            <div class="card-header bg-info text-white d-flex justify-content-between align-items-center">
+                                <h5 class="mb-0">
+                                    <i class="fas fa-list-alt me-2"></i>
+                                    <span id="detailCategoryName"></span> - 产品明细
+                                </h5>
+                                <button type="button" class="btn btn-outline-light btn-sm" onclick="hideProductDetails()">
+                                    <i class="fas fa-times"></i> 关闭
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div class="table-responsive">
+                                    <table id="productDetailsTable" class="table table-hover">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>产品代码</th>
+                                                <th>产品名称</th>
+                                                <th class="text-center">规模(亿元)</th>
+                                                <th class="text-center">产品经理</th>
+                                                <th class="text-center">组合久期(年)</th>
+                                                <th class="text-center">杠杆倍数(%)</th>
+                                                <th class="text-center">权益仓位(%)</th>
+                                                <th class="text-center">衍生品仓位(%)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="productDetailsTableBody">
+                                            <!-- 产品明细内容将由JavaScript生成 -->
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 可视化图表区域 -->
+            <div class="row mt-4">
+                <div class="col-md-6">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-warning text-dark">
+                            <h6 class="mb-0">
+                                <i class="fas fa-chart-pie me-2"></i>规模分布
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <canvas id="aumChart" width="400" height="300"></canvas>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-secondary text-white">
+                            <h6 class="mb-0">
+                                <i class="fas fa-chart-line me-2"></i>关键指标对比
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <canvas id="metricsChart" width="400" height="300"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 页脚 -->
+        <div class="row mt-5">
+            <div class="col-12">
+                <div class="text-center text-muted">
+                    <hr>
+                    <p>&copy; 2025 多资产投资部产品指标分析系统 | 数据更新至 <span id="dataTimestamp"></span></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- jQuery -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    
+    <!-- Custom JavaScript -->
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
